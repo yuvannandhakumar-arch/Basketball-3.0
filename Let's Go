@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>🏀 Basketball Game - Player vs AI</title>
+  <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/252/252025.png">
+  <style>
+    body {
+      margin: 0;
+      background: #1e1e1e;
+      font-family: "Arial", sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      margin: auto;
+      background: linear-gradient(#35654d, #26432d);
+      border: 6px solid #d1a95f;
+      border-radius: 12px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    }
+    #menu {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      color: white;
+      background: rgba(0,0,0,0.6);
+      padding: 12px 20px;
+      border-radius: 10px;
+    }
+    button {
+      margin: 5px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      background: orange;
+      color: black;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button:hover {
+      transform: scale(1.1);
+      background: #ffb733;
+    }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <h2>🏀 Basketball Game - Player vs AI</h2>
+    <p>Select Difficulty:</p>
+    <button onclick="startGame('Beginner')">Beginner</button>
+    <button onclick="startGame('Easy')">Easy</button>
+    <button onclick="startGame('Hard')">Hard</button>
+    <p>Controls: ← → move | SPACE shoot</p>
+  </div>
+  <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const WIDTH = canvas.width;
+    const HEIGHT = canvas.height;
+    const GRAVITY = 0.4;
+
+    let state = "menu";
+    let difficulty = "Beginner";
+    let keys = {};
+
+    // Entities
+    const player = { x: 100, y: HEIGHT - 70, w: 50, h: 80, charging: false, charge: 0 };
+    const ai = { x: WIDTH - 200, y: HEIGHT - 70, w: 50, h: 80 };
+    const ball = { x: player.x, y: player.y-20, vx: 0, vy: 0, active: false, owner: "player", rot: 0 };
+    const hoop = { x: WIDTH - 150, y: 220, r: 20 };
+
+    let scores = { player: 0, ai: 0 };
+    let turn = "player";
+    let timer = 90;
+
+    const DIFFICULTY = {
+      Beginner: { acc: 0.5, spread: 0.3 },
+      Easy: { acc: 0.7, spread: 0.15 },
+      Hard: { acc: 0.9, spread: 0.08 }
+    };
+
+    // Input
+    document.addEventListener("keydown", e => { keys[e.code] = true; });
+    document.addEventListener("keyup", e => {
+      keys[e.code] = false;
+      if (e.code === "Space" && player.charging && turn==="player") {
+        shootPlayer();
+      }
+    });
+
+    function startGame(mode) {
+      difficulty = mode;
+      document.getElementById("menu").style.display = "none";
+      state = "playing";
+      resetGame();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function resetGame() {
+      scores = { player: 0, ai: 0 };
+      turn = "player";
+      timer = 90;
+      ball.active = false;
+    }
+
+    function shootPlayer() {
+      const angle = Math.atan2(hoop.y - player.y, hoop.x - player.x);
+      const power = 10 + player.charge * 20;
+      ball.x = player.x + 20;
+      ball.y = player.y - 20;
+      ball.vx = Math.cos(angle) * power;
+      ball.vy = Math.sin(angle) * power;
+      ball.active = true;
+      ball.owner = "player";
+      player.charge = 0;
+      player.charging = false;
+      turn = "ai";
+      setTimeout(shootAI, 1500);
+    }
+
+    function shootAI() {
+      if (state !== "playing") return;
+      const set = DIFFICULTY[difficulty];
+      const variation = (Math.random()-0.5)*set.spread*200;
+      const targetX = hoop.x + variation;
+      const dx = targetX - ai.x;
+      const dy = hoop.y - ai.y;
+      const basePower = 16 + (Math.random()-0.5)*(1-set.acc)*10;
+      let angle = Math.atan2(dy, dx);
+      angle += (Math.random()-0.5)*(1-set.acc)*0.6;
+
+      ball.x = ai.x - 20;
+      ball.y = ai.y - 20;
+      ball.vx = Math.cos(angle)*basePower;
+      ball.vy = Math.sin(angle)*basePower;
+      ball.active = true;
+      ball.owner = "ai";
+      turn = "player";
+    }
+
+    function update() {
+      if (state !== "playing") return;
+
+      timer -= 1/60;
+      if (timer <= 0) {
+        state = "gameover";
+      }
+
+      if (keys["ArrowLeft"]) player.x -= 5;
+      if (keys["ArrowRight"]) player.x += 5;
+      player.x = Math.max(30, Math.min(WIDTH-30, player.x));
+
+      if (keys["Space"] && turn==="player" && !ball.active) {
+        player.charging = true;
+        player.charge = Math.min(1.6, player.charge + 0.03);
+      }
+
+      if (ball.active) {
+        ball.vy += GRAVITY;
+        ball.x += ball.vx;
+        ball.y += ball.vy;
+        ball.rot += 0.2;
+
+        if (ball.y > HEIGHT-10) {
+          ball.active = false;
+        }
+
+        const dx = ball.x - hoop.x;
+        const dy = ball.y - hoop.y;
+        const dist = Math.sqrt(dx*dx+dy*dy);
+        if (dist < hoop.r+5 && ball.vy>0 && ball.y<hoop.y+40) {
+          if (ball.owner==="player") scores.player += 2;
+          else scores.ai += 2;
+          ball.active = false;
+        }
+      }
+    }
+
+    function drawPlayer(p) {
+      ctx.fillStyle = "blue";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y-60, 20, 0, Math.PI*2); // head
+      ctx.fill();
+      ctx.fillRect(p.x-20, p.y-60, 40, 60); // body
+    }
+
+    function drawAI(a) {
+      ctx.fillStyle = "red";
+      ctx.beginPath();
+      ctx.arc(a.x, a.y-60, 20, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillRect(a.x-20, a.y-60, 40, 60);
+    }
+
+    function drawHoop() {
+      ctx.strokeStyle = "orange";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(hoop.x, hoop.y, hoop.r, 0, Math.PI*2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 2;
+      for (let i=0; i<8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(hoop.x, hoop.y);
+        const angle = (i/8)*Math.PI*2;
+        ctx.lineTo(hoop.x + Math.cos(angle)*hoop.r, hoop.y + Math.sin(angle)*hoop.r);
+        ctx.stroke();
+      }
+    }
+
+    function drawBall() {
+      if (!ball.active) return;
+      ctx.save();
+      ctx.translate(ball.x, ball.y);
+      ctx.rotate(ball.rot);
+      ctx.fillStyle = "orange";
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle="black";
+      ctx.beginPath();
+      ctx.moveTo(-10,0); ctx.lineTo(10,0);
+      ctx.moveTo(0,-10); ctx.lineTo(0,10);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0,0,WIDTH,HEIGHT);
+
+      ctx.fillStyle = "#3b803b";
+      ctx.fillRect(0,0,WIDTH,HEIGHT);
+
+      drawHoop();
+      drawPlayer(player);
+      drawAI(ai);
+      drawBall();
+
+      ctx.fillStyle = "white";
+      ctx.font = "20px Arial";
+      ctx.fillText(`Player: ${scores.player}`, 40,40);
+      ctx.fillText(`AI: ${scores.ai}`, 200,40);
+      ctx.fillText(`Time: ${Math.floor(timer)}`, WIDTH/2-40,40);
+
+      if (state==="gameover") {
+        ctx.fillStyle="white";
+        ctx.font="40px Arial";
+        let result="Tie!";
+        if (scores.player>scores.ai) result="You Win!";
+        else if (scores.player<scores.ai) result="AI Wins!";
+        ctx.fillText("Game Over", WIDTH/2-120, HEIGHT/2-40);
+        ctx.fillText(result, WIDTH/2-80, HEIGHT/2+10);
+      }
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      if (state!=="menu") requestAnimationFrame(gameLoop);
+    }
+  </script>
+</body>
+</html>
